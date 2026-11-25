@@ -1,0 +1,37 @@
+# Files here stay on this computer and never go to GitHub.
+# Ignoring only works for files git isn't tracking yet. To stop tracking
+# something already committed:  git rm --cached <file>   (keeps it on disk)
+
+# ---- keep-local folder ----
+# Anything inside _local/ is ignored: drafts, references, exports, notes.
+_local/
+
+# ---- private ----
+Jobs/
+
+# ---- large sources ----
+# GitHub rejects files over 100 MB and warns over 50 MB.
+# The explainer plays from YouTube, so the site doesn't need this copy.
+media/DES309_Explainer_Final_V1.mp4
+
+# Masters and uncompressed renders: name them *_master.* or put them in render/
+*_master.*
+render/
+
+# Blender: project files and the automatic .blend1/.blend2 backups
+*.blend
+*.blend[0-9]
+
+# After Effects and Premiere projects, plus their cache and auto-saves
+*.aep
+*.aep.lock
+*.prproj
+Adobe After Effects Auto-Save/
+Adobe Premiere Pro Auto-Save/
+
+# ---- system and editor clutter ----
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*
+*.tmp
