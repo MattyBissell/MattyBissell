@@ -468,9 +468,8 @@ html[data-theme="light"] .slab{
   display:block;position:absolute;inset:0;width:100%;height:100%;
   z-index:0;pointer-events:none;overflow:visible;
 }
-/* only once the mask is built, so the headline never goes missing without JS */
+/* only once the canvas has drawn, so there's always a solid slab without JS */
 html[data-theme="light"].stencil-ready .frame{background:transparent}
-html[data-theme="light"].stencil-ready .hero h1{color:transparent}
 
 /* cards are dark on cream; re-scope the dark palette inside them */
 html[data-theme="light"] .card .body p a{text-decoration-color:rgba(227,218,207,.45)}
@@ -1348,31 +1347,21 @@ html{scroll-behavior:smooth}
   mob.addEventListener('click', e => { if(e.target.tagName === 'A') setNav(false); });
   addEventListener('keydown', e => { if(e.key === 'Escape') setNav(false); });
 
-  // ---- stencil headline ----
-  // The real h1 stays in the page for layout, selection and screen readers,
-  // and goes transparent. A canvas behind it draws:
-  //   slab    = the dark idle (a 960px copy), synced to the cream render and
-  //             aligned to the creature's box, so the frame reads as an x-ray
-  //   letters = the cream scene behind, softened by drawing it tiny and
-  //             scaling it up, then washed with cream
-  // Kept light: it only redraws when the video presents a new frame or the
-  // page moves, only copies the part of each video under the frame, and is
-  // switched off entirely on phones, reduced motion and data saver, where
-  // the frame falls back to solid ink with cream type.
-  const h1 = document.querySelector('.hero h1');
+  // ---- x-ray slab ----
+  // In the light theme the hero frame plays the dark idle (a 960px copy),
+  // synced to the cream render and aligned to the creature's box, so the frame
+  // reads as an x-ray of it. The headline and paragraph are ordinary text on
+  // top. Kept light: it redraws only when the video presents a new frame or
+  // the creature moves, copies only the part of the video under the frame,
+  // and is off on phones, reduced motion and data saver, where the frame
+  // falls back to solid ink.
   const frameEl = document.querySelector('.frame');
   const slab = document.querySelector('.slab');
   const sctx = slab && slab.getContext ? slab.getContext('2d') : null;
-  const letters = document.createElement('canvas');
-  const lctx = letters.getContext('2d');
-  const fog = document.createElement('canvas');
-  const fctx = fog.getContext('2d');
   const STENCIL = {
     xraySrc:'media/anim_idle_xray_v1.mp4',
     slabBase:'#0b0b0c',
-    slabDim:'rgba(20,19,15,.38)',          // keeps the paragraph readable over strands
-    fog:6,                                  // letters are sampled at 1/fog size: higher = softer
-    wash:'rgba(224,216,205,.55)',
+    slabDim:'rgba(20,19,15,.38)',          // keeps the type readable over strands
     maxFps:30
   };
   window.__stencil = STENCIL;
@@ -1380,34 +1369,7 @@ html{scroll-behavior:smooth}
   const liteQ = matchMedia('(max-width: 720px), (prefers-reduced-motion: reduce)');
   const lite = () => liteQ.matches || !!(navigator.connection && navigator.connection.saveData);
 
-  if(h1){
-    const words = h1.textContent.trim().split(/\s+/);
-    h1.replaceChildren(...words.flatMap((w, i) => {
-      const s = document.createElement('span');
-      s.textContent = w;
-      return i ? [document.createTextNode(' '), s] : [s];
-    }));
-  }
-
-  // ---- layout cache: rebuilt on resize and font load, not every frame ----
-  let lay = null;
-  function relayout(){
-    if(!h1) return;
-    const cs = getComputedStyle(h1);
-    const font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-    lctx.font = font;
-    const asc = lctx.measureText('Hg').fontBoundingBoxAscent || parseFloat(cs.fontSize) * 0.8;
-    const hr = h1.getBoundingClientRect();
-    // word positions relative to the h1, so the parallax lag cancels out
-    const words = [...h1.querySelectorAll('span')].map(sp => {
-      const r = sp.getBoundingClientRect();
-      return {t:sp.textContent, x:r.left - hr.left, y:r.top - hr.top + asc};
-    });
-    lay = {font, ls:cs.letterSpacing, words};
-    dirty = true;
-  }
-
-  // ---- the dark render, loaded the first time it's needed ----
+  // the dark render, loaded the first time it's needed
   let xray = null;
   function ensureXray(){
     if(xray || !frameEl) return;
@@ -1451,28 +1413,21 @@ html{scroll-behavior:smooth}
 
   function drawStencil(){
     const W = frameEl.clientWidth, H = frameEl.clientHeight;
-    if(!W || !H || !lay) return;
+    if(!W || !H) return;
     const dpr = Math.min(1.5, devicePixelRatio || 1);
     const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
-    if(slab.width !== pw || slab.height !== ph){
-      slab.width = letters.width = pw;
-      slab.height = letters.height = ph;
-    }
-    const f = Math.max(2, STENCIL.fog);
-    const fw = Math.max(1, Math.ceil(W / f)), fh = Math.max(1, Math.ceil(H / f));
-    if(fog.width !== fw || fog.height !== fh){ fog.width = fw; fog.height = fh; }
+    if(slab.width !== pw || slab.height !== ph){ slab.width = pw; slab.height = ph; }
 
     const fr = frameEl.getBoundingClientRect();
-    const left = fr.left + frameEl.clientLeft, top = fr.top + frameEl.clientTop;
     const cr = box.getBoundingClientRect();
-    const cx = cr.left - left, cy = cr.top - top;
+    const cx = cr.left - fr.left - frameEl.clientLeft;
+    const cy = cr.top  - fr.top  - frameEl.clientTop;
 
-    // slab: dark render, placed so its creature lands on the cream one
     sctx.setTransform(1, 0, 0, 1, 0, 0);
-    sctx.globalCompositeOperation = 'source-over';
     sctx.fillStyle = STENCIL.slabBase;
     sctx.fillRect(0, 0, pw, ph);
     if(xray && xray.readyState >= 2){
+      // place the dark frame so its creature lands on the cream one
       const m = CLIPS.idle_cream.darkMap || {scale:1, dx:0, dy:0};
       drawClip(sctx, xray,
         cx + cr.width  * (0.5 - (0.5 + m.dx) / m.scale),
@@ -1481,32 +1436,6 @@ html{scroll-behavior:smooth}
     }
     sctx.fillStyle = STENCIL.slabDim;
     sctx.fillRect(0, 0, pw, ph);
-
-    // fog: the cream scene under the frame, tiny, so scaling it up blurs it
-    fctx.setTransform(1, 0, 0, 1, 0, 0);
-    fctx.fillStyle = '#E0D8CD';
-    fctx.fillRect(0, 0, fw, fh);
-    if(vid.readyState >= 2) drawClip(fctx, vid, cx, cy, cr.width, cr.height, W, H, fw / W);
-
-    // letters: shape, then fog inside it, then the wash
-    const hr = h1.getBoundingClientRect();
-    const ox = hr.left - left, oy = hr.top - top;
-    lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    lctx.globalCompositeOperation = 'source-over';
-    lctx.clearRect(0, 0, W, H);
-    lctx.font = lay.font;
-    if('letterSpacing' in lctx) lctx.letterSpacing = lay.ls;
-    lctx.fillStyle = '#000';
-    for(const w of lay.words) lctx.fillText(w.t, ox + w.x, oy + w.y);
-    lctx.setTransform(1, 0, 0, 1, 0, 0);
-    lctx.globalCompositeOperation = 'source-in';
-    lctx.imageSmoothingEnabled = true;
-    lctx.drawImage(fog, 0, 0, pw, ph);
-    lctx.globalCompositeOperation = 'source-atop';
-    lctx.fillStyle = STENCIL.wash;
-    lctx.fillRect(0, 0, pw, ph);
-
-    sctx.drawImage(letters, 0, 0);
     if(!stencilOn){ stencilOn = true; document.documentElement.classList.add('stencil-ready'); }
   }
 
@@ -1515,32 +1444,26 @@ html{scroll-behavior:smooth}
     if(xray && !xray.paused) xray.pause();
   }
 
-  // redraw on each new video frame where the browser can say so
-  if('requestVideoFrameCallback' in HTMLVideoElement.prototype){
+  // redraw on each new frame of the x-ray where the browser can say so
+  const RVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+  if(RVFC){
     const onFrame = () => { dirty = true; vid.requestVideoFrameCallback(onFrame); };
     vid.requestVideoFrameCallback(onFrame);
   }
   const markDirty = () => { dirty = true; };
   addEventListener('scroll', markDirty, {passive:true});
-  addEventListener('resize', relayout);
-  if(liteQ.addEventListener) liteQ.addEventListener('change', relayout);
-  if(document.fonts){
-    document.fonts.ready.then(relayout);
-    document.fonts.addEventListener('loadingdone', relayout);
-  }
+  addEventListener('resize', markDirty);
   if(frameEl && 'IntersectionObserver' in window){
     new IntersectionObserver(([e]) => { frameSeen = e.isIntersecting; dirty = true; }).observe(frameEl);
   } else frameSeen = true;
-  relayout();
 
   (function stencilLoop(now){
     requestAnimationFrame(stencilLoop);
-    if(!sctx || !lctx || !fctx || !h1 || !isLight() || lite()){ stencilOff(); return; }
+    if(!sctx || !frameEl || !isLight() || lite()){ stencilOff(); return; }
     if(!frameSeen){ if(xray && !xray.paused) xray.pause(); return; }
     ensureXray();
     syncXray();
-    // no rVFC: fall back to a steady low rate
-    if(!('requestVideoFrameCallback' in HTMLVideoElement.prototype)) dirty = true;
+    if(!RVFC) dirty = true;               // no frame callbacks: steady low rate
     if(!dirty || now - lastDraw < 1000 / STENCIL.maxFps) return;
     dirty = false; lastDraw = now;
     try { drawStencil(); } catch(e){}
@@ -1566,7 +1489,7 @@ html{scroll-behavior:smooth}
     setRate(1);
     loadIdle();
     if(t === 'dark') ensureDown();
-    relayout();
+    dirty = true;
   }
   toggles.forEach(b => b.addEventListener('click', e => {
     e.stopPropagation();
@@ -1623,29 +1546,71 @@ html{scroll-behavior:smooth}
   });
 
   // ---- parallax, first slide only ----
+  // The page furniture (header, hero, text) tracks the scroll exactly. The
+  // creature and the rule chase it on a critically damped spring instead, so
+  // wheel and touch steps turn into one eased glide that trails the page and
+  // settles, rather than a jump on every scroll event.
   const head = document.querySelector('header');
   const hero = document.querySelector('.hero');
   const rule = document.querySelector('.rule');
   const frameText = document.querySelectorAll('.frame > :not(.slab)');
-  let queued = false;
+  const GLIDE = {
+    time:0.42,          // seconds to (mostly) catch up: higher = lazier, smoother
+    creature:0.34,      // creature moves at this fraction of the scroll
+    rule:0.62
+  };
+  window.__glide = GLIDE;
 
-  function parallax(){
+  let sy = scrollY, vy = 0, lastT = 0, gliding = false;
+
+  // Unity-style SmoothDamp: eases out of rest and into the target
+  function damp(cur, target, dt){
+    const w = 2 / GLIDE.time, x = w * dt;
+    const k = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    const c = cur - target, t = (vy + w * c) * dt;
+    vy = (vy - w * t) * k;
+    return target + (c + t) * k;
+  }
+
+  function placeCreature(){
+    if(sy > innerHeight * 1.4) return;          // long gone, skip the writes
+    box.style.setProperty('--py', (sy * GLIDE.creature).toFixed(2) + 'px');
+    if(rule) rule.style.transform = `translate3d(0,${(sy * GLIDE.rule).toFixed(2)}px,0)`;
+    dirty = true;                               // keep the x-ray slab lined up
+  }
+
+  function glide(now){
+    const dt = Math.min(0.05, lastT ? (now - lastT) / 1000 : 1 / 60);
+    lastT = now;
+    sy = damp(sy, scrollY, dt);
+    if(Math.abs(sy - scrollY) < 0.1 && Math.abs(vy) < 0.5){
+      sy = scrollY; vy = 0; gliding = false; lastT = 0;
+      placeCreature();
+      return;
+    }
+    placeCreature();
+    requestAnimationFrame(glide);
+  }
+
+  function page(){
     queued = false;
     const y = scrollY;
-    if(y > innerHeight * 1.3) return;          // stop once the slide is gone
-    box.style.setProperty('--py', (y * 0.34).toFixed(1) + 'px');
-    if(rule) rule.style.transform = `translateY(${(y * 0.62).toFixed(1)}px)`;
-    if(hero) hero.style.transform = `translateY(${(y * -0.14).toFixed(1)}px)`;
+    if(y > innerHeight * 1.3) return;           // stop once the slide is gone
+    if(hero) hero.style.transform = `translate3d(0,${(y * -0.14).toFixed(1)}px,0)`;
     if(head) head.style.transform = `translateY(${(y * -0.05).toFixed(1)}px)`;
     // text lags the frame slightly, so the two separate as you scroll
     const lag = (y * 0.07).toFixed(1) + 'px';
     frameText.forEach(n => { n.style.transform = `translateY(${lag})`; });
   }
+
+  let queued = false;
   if(!reduce){
     addEventListener('scroll', () => {
-      if(!queued){ queued = true; requestAnimationFrame(parallax); }
+      if(!queued){ queued = true; requestAnimationFrame(page); }
+      if(!gliding){ gliding = true; requestAnimationFrame(glide); }
     }, {passive:true});
-    parallax();
+    page();
+    placeCreature();
   }
 })();
 </script>
