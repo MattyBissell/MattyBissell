@@ -446,15 +446,9 @@ html[data-theme="light"] body{transition:background-color .3s ease,color .3s eas
 html[data-theme="light"] .creature video{
   filter:none;
   /* feathered top and bottom, so the render's frame edge can never show
-     as a seam even if the page colour and the video drift apart. The left
-     edge is feathered too: in the bottom curl the faint stem tail runs off
-     the left of the render, and the bottom pose is shifted right on screen */
-  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 5%,#000 95%,transparent 100%),
-                     linear-gradient(to right,transparent 0,#000 7%);
-          mask-image:linear-gradient(to bottom,transparent 0,#000 5%,#000 95%,transparent 100%),
-                     linear-gradient(to right,transparent 0,#000 7%);
-  -webkit-mask-composite:source-in;
-          mask-composite:intersect;
+     as a seam even if the page colour and the video drift apart */
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 5%,#000 95%,transparent 100%);
+          mask-image:linear-gradient(to bottom,transparent 0,#000 5%,#000 95%,transparent 100%);
 }
 html[data-theme="light"] .rule{display:none}
 /* light theme: the Fiddlearm at 60% of the dark-theme size. Where it sits is
@@ -846,6 +840,9 @@ html{scroll-behavior:smooth}
   // and the curl (when it lands) sits further down again
   let TRIP_MID = 0.55, TRIP_MID_UP = 0.40;
   let TRIP_CURL = 1.05, TRIP_CURL_UP = 0.90;
+  // phones play the top idle and the curl down to the mid idle, then stop there:
+  // the bottom stage is never loaded (decided once, at load)
+  const NO_BOTTOM = matchMedia('(max-width: 680px)').matches;
   // jolts fire only as an idle loops back to frame 0 (the one seam they can
   // join cleanly), and only once this long has passed since the last one
   let JOLT_GAP_MIN = 10, JOLT_GAP_MAX = 30, JOLT_FIRST = 6;   // seconds
@@ -1141,11 +1138,11 @@ html{scroll-behavior:smooth}
     vidM.addEventListener('canplay', route);
     for(const k in ONE){
       const o = ONE[k];
-      if(!o.c) continue;
+      if(!o.c || (NO_BOTTOM && (k === 'bottomdown' || k === 'bottomup'))) continue;
       o.v = oneShot(o.c, k);
       lightTrack(o.c, t => { o.t = t; });
     }
-    if(CLIPS.curl_cream){                     // third clip, once it exists
+    if(CLIPS.curl_cream && !NO_BOTTOM){       // third clip (desktop only)
       vidC = lightPlayer(CLIPS.curl_cream);
       lightTrack(CLIPS.curl_cream, t => { trackC = t; });
       vidC.addEventListener('canplay', route);
@@ -1219,7 +1216,7 @@ html{scroll-behavior:smooth}
     if(!isLight() || boilAt) return;
     const y = scrollY / innerHeight;
     if((state === 'idle' || state === 'jolt') && y > TRIP_MID) startBoil(oneReady('curldown') ? 'curldown' : 'mid');
-    else if(state === 'mid' && y > TRIP_CURL && CLIPS.curl_cream) startBoil(oneReady('bottomdown') ? 'bottomdown' : 'curl');
+    else if(state === 'mid' && y > TRIP_CURL && CLIPS.curl_cream && !NO_BOTTOM) startBoil(oneReady('bottomdown') ? 'bottomdown' : 'curl');
     else if(state === 'curl' && y < TRIP_CURL_UP) startBoil(oneReady('bottomup') ? 'bottomup' : y < TRIP_MID_UP ? 'idle' : 'mid');
     else if(state === 'mid' && y < TRIP_MID_UP) startBoil(oneReady('curlup') ? 'curlup' : 'idle');
   }
@@ -1484,9 +1481,9 @@ html{scroll-behavior:smooth}
   // so the creature follows the reader past the hero. Eased, and mostly
   // covered by the boil at the swap.
   const MID_DROP = {light:0.30, phone:0.24, time:900};   // fraction of viewport height; ms to settle
-  // the bottom idle rides further down again, and right, because its head
-  // curls back to the left of the render. x is a fraction of the render width.
-  let CURL_DROP = {light:0.45, phone:0.80, x:0.28, xPhone:0.30};
+  // the bottom idle rides further down again. Desktop only: phones stop at the
+  // mid idle (NO_BOTTOM), since the bottom stage sits behind the cards there.
+  let CURL_DROP = {light:0.45, phone:0.80};
   let my = 0, mx = 0, myLast = 0;
   function stepMidDrop(now){
     const dt = Math.min(64, now - (myLast || now)); myLast = now;
@@ -1496,7 +1493,7 @@ html{scroll-behavior:smooth}
     const low = isLight() && ['mid', 'curl', 'curldown', 'bottomdown', 'bottomup'].includes(state) && !goingUp;
     const wantY = !low ? 0 : innerHeight * (bottom ? (phone ? CURL_DROP.phone : CURL_DROP.light)
                                                    : (phone ? MID_DROP.phone : MID_DROP.light));
-    const wantX = bottom ? boxW * (phone ? CURL_DROP.xPhone : CURL_DROP.x) : 0;
+    const wantX = 0;
     if(Math.abs(wantY - my) < 0.3 && Math.abs(wantX - mx) < 0.3){ if(my === wantY && mx === wantX) return; my = wantY; mx = wantX; }
     else {
       const k = 1 - Math.exp(-dt * 4.6 / MID_DROP.time);
@@ -1665,7 +1662,6 @@ html{scroll-behavior:smooth}
     knob('trip bottom', 0.30, 2.50, 0.01, () => TRIP_CURL,              v => TRIP_CURL = v);
     knob('bottom back', 0.20, 2.40, 0.01, () => TRIP_CURL_UP,           v => TRIP_CURL_UP = v);
     knob('bottom drop', 0.00, 1.50, 0.01, () => CURL_DROP.light,        v => CURL_DROP.light = v);
-    knob('bottom x',   -0.50, 0.60, 0.01, () => CURL_DROP.x,            v => CURL_DROP.x = v);
     knob('hold at',     0.20, 6.00, 0.05, () => CLIPS.down.holdFor,     v => CLIPS.down.holdFor = v);
     knob('resume after',0.10, 3.00, 0.05, () => CLIPS.down.resumeAfter, v => CLIPS.down.resumeAfter = v);
     knob('boil peak',   0,    48,   1,    () => BOIL.peak,              v => BOIL.peak = v);
